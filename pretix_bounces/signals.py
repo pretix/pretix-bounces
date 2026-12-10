@@ -11,9 +11,10 @@ from imaplib import IMAP4_SSL
 from pretix.base.logentrytype_registry import LogEntryType, log_entry_types
 from pretix.base.logentrytypes import OrderLogEntryType
 from pretix.base.models import OutgoingMail
-from pretix.base.signals import global_email_filter, periodic_task
+from pretix.base.signals import global_email_filter, periodic_task, register_notification_types
 
 from .models import MailAlias
+from .notification import OrderEmailBounceNotificationType, CustomerEmailBounceNotificationType
 from .utils import generate_new_alias, get_content
 
 
@@ -98,7 +99,7 @@ def get_bounces_via_imap(sender, **kwargs):
                 )
             if customer := (alias.outgoing_mail.customer if alias.outgoing_mail else alias.customer):
                 customer.log_action(
-                    "pretix_bounces.order.email.received",
+                    "pretix_bounces.customer.email.received",
                     data={
                         "subject": msg["Subject"],
                         "message": content,
@@ -137,9 +138,25 @@ class OrderBounceLogEntryType(OrderLogEntryType):
 class UserBounceLogEntryType(LogEntryType):
     pass
 
+@log_entry_types.new_from_dict({
+    "pretix_bounces.customer.email.received": _(
+        "An email reply has been received by the user."
+    ),
+})
+class CustomerBounceLogEntryType(LogEntryType):
+    pass
+
 
 @receiver(periodic_task, dispatch_uid="pretix_bounces_periodic_cleanup")
 def cleanup_aliases(sender, **kwargs):
     MailAlias.objects.filter(
         datetime__lt=now() - timedelta(days=90), user__isnull=True
     ).delete()
+
+
+@receiver(register_notification_types, dispatch_uid="pretix_bounces_register_notification_types")
+def register_notification_types(sender, **kwargs):
+    return (
+        OrderEmailBounceNotificationType(sender,),
+        CustomerEmailBounceNotificationType(sender, ),
+    )
