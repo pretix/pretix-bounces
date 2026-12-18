@@ -70,7 +70,11 @@ def get_bounces_via_imap(sender, **kwargs):
         msg = email.message_from_bytes(data[0][1])
         imap.store(num, "+FLAGS", "\\Seen")
         to = getaddresses(msg.get_all("To"))
+        aliases_seen = set()
         for name, addr in to:
+            if addr.lower() in aliases_seen:
+                continue  # duplicate address in To of bounce
+            aliases_seen.add(addr.lower())
             try:
                 alias = MailAlias.objects.get(sender=addr)
             except MailAlias.DoesNotExist:
